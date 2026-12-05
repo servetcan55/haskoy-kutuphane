@@ -809,7 +809,7 @@ export default function LibraryKioskPage() {
 
         {/* 3. SÜTUN (3 KOLON): GÜNÜN 3 NÖBETÇİSİ + KÜLTÜR VİTRİNİ & QR */}
         <div className="lg:col-span-3 grid grid-rows-2 gap-2.5 h-full min-h-0">
-          {/* 3A: GÜNÜN KÜTÜPHANE NÖBETÇİLERİ (5, 6, 7. SINIF) */}
+          {/* 3A: GÜNÜN KÜTÜPHANE NÖBETÇİLERİ (1, 2, 3. NÖBETÇİ) */}
           <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900/90 to-slate-950/90 backdrop-blur-xl border border-emerald-500/30 rounded-3xl p-3 flex flex-col justify-between shadow-xl min-h-0 overflow-hidden">
             <div className="flex items-center justify-between pb-1.5 border-b border-emerald-500/20 shrink-0 gap-1">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -827,7 +827,7 @@ export default function LibraryKioskPage() {
               <div className="flex-1 flex flex-col justify-center gap-1.5 py-1 min-h-0">
                 <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-blue-500/30 flex items-center justify-between gap-2">
                   <span className="text-[9px] font-black uppercase text-blue-300 bg-blue-950/90 px-1.5 py-0.5 rounded border border-blue-500/30 shrink-0">
-                    5. Sınıf
+                    1. Nöbetçi
                   </span>
                   <span className="text-xs font-extrabold text-white truncate">
                     {todayDuty.sinif_5 || 'Atanmadı'}
@@ -836,7 +836,7 @@ export default function LibraryKioskPage() {
 
                 <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-emerald-500/30 flex items-center justify-between gap-2">
                   <span className="text-[9px] font-black uppercase text-emerald-300 bg-emerald-950/90 px-1.5 py-0.5 rounded border border-emerald-500/30 shrink-0">
-                    6. Sınıf
+                    2. Nöbetçi
                   </span>
                   <span className="text-xs font-extrabold text-white truncate">
                     {todayDuty.sinif_6 || 'Atanmadı'}
@@ -845,7 +845,7 @@ export default function LibraryKioskPage() {
 
                 <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-amber-500/30 flex items-center justify-between gap-2">
                   <span className="text-[9px] font-black uppercase text-amber-300 bg-amber-950/90 px-1.5 py-0.5 rounded border border-amber-500/30 shrink-0">
-                    7. Sınıf
+                    3. Nöbetçi
                   </span>
                   <span className="text-xs font-extrabold text-white truncate">
                     {todayDuty.sinif_7 || 'Atanmadı'}
