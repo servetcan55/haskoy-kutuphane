@@ -153,7 +153,7 @@ export default function NobetYonetimPage() {
       ['HASKÖY ORTAOKULU KÜTÜPHANE NÖBET TABLOSU'],
       ['Örnek Şablon — Tarih, Gün ve Nöbetçi sütunlarını doldurup sisteme yükleyebilirsiniz.'],
       [],
-      ['Sıra', 'Hafta', 'Tarih', 'Gün', '5. Sınıf Nöbetçisi', '6. Sınıf Nöbetçisi', '7. Sınıf Nöbetçisi'],
+      ['Sıra', 'Hafta', 'Tarih', 'Gün', '1. Nöbetçi', '2. Nöbetçi', '3. Nöbetçi'],
       [1, '1. Hafta', '30 Kasım 2026', 'Pazartesi', 'Ömer Emin Toprak (5A)', 'Bilal Eymen Çilingir (6A)', 'Hilal Kara (7A)'],
       [2, '1. Hafta', '01 Aralık 2026', 'Salı', 'Yağız Marap (5A)', 'Sare Gün (6A)', 'Ali Arhan Çakır (7A)'],
       [3, '1. Hafta', '02 Aralık 2026', 'Çarşamba', 'İkra Kaya (5B)', 'Poyraz Emir Göz (6A)', 'Zehra Dildar Çakır (7A)'],
@@ -203,17 +203,25 @@ export default function NobetYonetimPage() {
       for (let i = 0; i < Math.min(rawRows.length, 20); i++) {
         const normalizedCells = (formattedRows[i] || rawRows[i] || []).map((c) => normalizeTr(c));
         const hasTarihCol = normalizedCells.some((c) => c === 'tarih' || c.startsWith('tarih'));
-        const hasGradeCol = normalizedCells.some(
-          (c) => c.includes('5.') || c.includes('6.') || c.includes('7.') || c.includes('sinif')
+        const hasDutyCol = normalizedCells.some(
+          (c) =>
+            c.includes('nobetci') ||
+            c.includes('1.') ||
+            c.includes('2.') ||
+            c.includes('3.') ||
+            c.includes('5.') ||
+            c.includes('6.') ||
+            c.includes('7.') ||
+            c.includes('sinif')
         );
-        if (hasTarihCol && hasGradeCol) {
+        if (hasTarihCol && hasDutyCol) {
           headerIdx = i;
           break;
         }
       }
 
       if (headerIdx === -1) {
-        throw new Error('Excel dosyasında "Tarih" ve sınıf/nöbetçi sütunlarını içeren başlık satırı bulunamadı.');
+        throw new Error('Excel dosyasında "Tarih" ve nöbetçi sütunlarını içeren başlık satırı bulunamadı.');
       }
 
       const headers = (formattedRows[headerIdx] || rawRows[headerIdx]).map((h) => normalizeTr(h));
@@ -222,9 +230,15 @@ export default function NobetYonetimPage() {
         hafta: headers.findIndex((h) => h === 'hafta' || h.includes('hafta')),
         tarih: headers.findIndex((h) => h === 'tarih' || h.startsWith('tarih')),
         gun: headers.findIndex((h) => h === 'gun' || h.includes('gun')),
-        sinif_5: headers.findIndex((h) => h.includes('5.') || h.startsWith('5 ')),
-        sinif_6: headers.findIndex((h) => h.includes('6.') || h.startsWith('6 ')),
-        sinif_7: headers.findIndex((h) => h.includes('7.') || h.startsWith('7 ')),
+        nobetci_1: headers.findIndex(
+          (h) => h.includes('1.') || h.startsWith('1 ') || h.includes('5.') || h.startsWith('5 ')
+        ),
+        nobetci_2: headers.findIndex(
+          (h) => h.includes('2.') || h.startsWith('2 ') || h.includes('6.') || h.startsWith('6 ')
+        ),
+        nobetci_3: headers.findIndex(
+          (h) => h.includes('3.') || h.startsWith('3 ') || h.includes('7.') || h.startsWith('7 ')
+        ),
       };
 
       const parsedRecords = [];
@@ -249,11 +263,11 @@ export default function NobetYonetimPage() {
           continue;
         }
 
-        const sinif5 = colIndex.sinif_5 >= 0 ? String(fmtRow[colIndex.sinif_5] ?? '').trim() : '';
-        const sinif6 = colIndex.sinif_6 >= 0 ? String(fmtRow[colIndex.sinif_6] ?? '').trim() : '';
-        const sinif7 = colIndex.sinif_7 >= 0 ? String(fmtRow[colIndex.sinif_7] ?? '').trim() : '';
+        const nobetci1 = colIndex.nobetci_1 >= 0 ? String(fmtRow[colIndex.nobetci_1] ?? '').trim() : '';
+        const nobetci2 = colIndex.nobetci_2 >= 0 ? String(fmtRow[colIndex.nobetci_2] ?? '').trim() : '';
+        const nobetci3 = colIndex.nobetci_3 >= 0 ? String(fmtRow[colIndex.nobetci_3] ?? '').trim() : '';
 
-        if (!sinif5 && !sinif6 && !sinif7) continue;
+        if (!nobetci1 && !nobetci2 && !nobetci3) continue;
 
         parsedRecords.push({
           sira: colIndex.sira >= 0 && Number(rawRow[colIndex.sira]) ? Number(rawRow[colIndex.sira]) : parsedRecords.length + 1,
@@ -261,9 +275,9 @@ export default function NobetYonetimPage() {
           tarih_metin: formatDisplayDate(fmtTarih || rawTarih, dutyDateISO),
           duty_date: dutyDateISO,
           gun: colIndex.gun >= 0 ? String(fmtRow[colIndex.gun] ?? '').trim() : '',
-          sinif_5: sinif5,
-          sinif_6: sinif6,
-          sinif_7: sinif7,
+          sinif_5: nobetci1,
+          sinif_6: nobetci2,
+          sinif_7: nobetci3,
         });
       }
 
@@ -414,9 +428,9 @@ export default function NobetYonetimPage() {
                 <th className="p-3">Hafta</th>
                 <th className="p-3">Tarih</th>
                 <th className="p-3">Gün</th>
-                <th className="p-3">5. Sınıf Nöbetçisi</th>
-                <th className="p-3">6. Sınıf Nöbetçisi</th>
-                <th className="p-3">7. Sınıf Nöbetçisi</th>
+                <th className="p-3">1. Nöbetçi</th>
+                <th className="p-3">2. Nöbetçi</th>
+                <th className="p-3">3. Nöbetçi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
