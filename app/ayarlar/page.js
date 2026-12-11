@@ -77,6 +77,7 @@ export default function SettingsPage() {
 
   // Teneffüs Çizelgesi State'leri
   const [slots, setSlots] = useState(DEFAULT_SLOTS);
+  const [showClassRestriction, setShowClassRestriction] = useState(false);
   const [schedule, setSchedule] = useState({
     monday: {},
     tuesday: {},
@@ -93,7 +94,6 @@ export default function SettingsPage() {
   const [savingDensity, setSavingDensity] = useState(false);
   const [densityMessage, setDensityMessage] = useState('');
 
-  // İstemci açılışında tarayıcıdaki kayıtlı menü yoğunluğunu anında uygula
   useEffect(() => {
     const initial = getStoredDensity();
     setSidebarDensity(initial);
@@ -145,6 +145,9 @@ export default function SettingsPage() {
         const parsedSchedule = JSON.parse(scheduleRes.data.value);
         if (parsedSchedule.slots && Array.isArray(parsedSchedule.slots)) setSlots(parsedSchedule.slots);
         if (parsedSchedule.schedule) setSchedule(parsedSchedule.schedule);
+        if (typeof parsedSchedule.showClassRestriction === 'boolean') {
+          setShowClassRestriction(parsedSchedule.showClassRestriction);
+        }
       } catch (e) {
         console.error('Çizelge okunamadı:', e);
       }
@@ -157,7 +160,6 @@ export default function SettingsPage() {
     }
   }, [guardLoading, user, authorized]);
 
-  // Sol menü yoğunluğunu anında önizleme + kalıcı saklama
   const handleDensitySelect = (mode) => {
     setSidebarDensity(mode);
     setStoredDensity(mode);
@@ -189,7 +191,6 @@ export default function SettingsPage() {
     setTimeout(() => setDensityMessage(''), 4000);
   };
 
-  // 1. Karne İmza Yetkililerini Kaydetme
   const handleSaveStaff = async (e) => {
     e.preventDefault();
     setSavingStaff(true);
@@ -217,7 +218,6 @@ export default function SettingsPage() {
     }
   };
 
-  // 2. Hedefleri Kaydetme
   const handleSaveGoal = async (e) => {
     e.preventDefault();
     setSavingGoal(true);
@@ -245,12 +245,11 @@ export default function SettingsPage() {
     }
   };
 
-  // 3. Teneffüs Çizelgesini Kaydetme
   const handleSaveSchedule = async () => {
     setSavingSchedule(true);
     setScheduleMessage('');
 
-    const payload = { slots, schedule };
+    const payload = { slots, schedule, showClassRestriction };
 
     const { error } = await supabase.from('settings').upsert({
       id: 'library_schedule',
@@ -267,7 +266,6 @@ export default function SettingsPage() {
     }
   };
 
-  // 4. Günün Sözleri İşlemleri
   const handleAddQuote = (e) => {
     e.preventDefault();
     if (!newText.trim() || !newAuthor.trim()) return;
@@ -527,7 +525,7 @@ export default function SettingsPage() {
               </h2>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Günün teneffüs saatlerinde kütüphaneye hangi sınıfların kabul edileceğini belirleyin. Canlı panoda gösterilir.
+              Günün teneffüs saatlerinde kütüphaneye hangi sınıfların kabul edileceğini belirleyin. Seçenek işaretliyse canlı panoda şubeler gösterilir; işaretli değilse "Tüm Sınıflar / Serbest" görünür.
             </p>
           </div>
 
@@ -546,6 +544,24 @@ export default function SettingsPage() {
             ))}
           </div>
         </div>
+
+        {/* Şube Kısıtlaması Aç / Kapa Anahtarı */}
+        <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200/80 cursor-pointer">
+          <div>
+            <span className="text-xs font-black text-slate-900 block">
+              Pano TV'de Teneffüs Şube Kısıtlamasını Göster
+            </span>
+            <span className="text-[11px] text-slate-500 block mt-0.5">
+              İşaretlendiğinde belirlenen şubeler görünür; işaretlenmediğinde tüm sınıfların gelebileceği gösterilir.
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={showClassRestriction}
+            onChange={(e) => setShowClassRestriction(e.target.checked)}
+            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+          />
+        </label>
 
         <div className="space-y-3">
           <div className="grid grid-cols-12 gap-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2">
