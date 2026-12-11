@@ -3,14 +3,37 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { sound } from '@/lib/audio';
+import { useStaffAuth } from '@/lib/useStaffAuth';
+
+function toInputDate(val) {
+  if (!val) return '';
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return '';
+  return d.toISOString().split('T')[0];
+}
 
 export default function LoansPage() {
+  const { user } = useStaffAuth();
+  const isAdmin = user?.role === 'admin';
+
   const [activeTab, setActiveTab] = useState('active'); // 'active' | 'history'
   const [loans, setLoans] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState({ text: '', type: '' });
   const [openMenuId, setOpenMenuId] = useState(null);
+
+  // Admin Düzenleme Modalı State'leri
+  const [editingLoan, setEditingLoan] = useState(null);
+  const [editForm, setEditForm] = useState({
+    loan_date: '',
+    due_date: '',
+    return_date: '',
+    status: 'emanette',
+    condition_note: '',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
   const loadLoans = async () => {
     setLoading(true);
@@ -98,6 +121,95 @@ export default function LoansPage() {
       sound?.playReturn?.();
     }
 
+    loadLoans();
+  };
+
+  // Sadece Admin: Emanet Kaydı Düzenleme Modalını Aç
+  const openEditModal = (loan) => {
+    if (!isAdmin) {
+      setMessage({ text: 'Emanet kaydı düzenleme yetkisi yalnızca admine aittir.', type: 'error' });
+      return;
+    }
+    setEditingLoan(loan);
+    setEditForm({
+      loan_date: toInputDate(loan.loan_date),
+      due_date: toInputDate(loan.due_date),
+      return_date: toInputDate(loan.return_date),
+      status: loan.status || 'emanette',
+      condition_note: loan.condition_note || '',
+    });
+  };
+
+  // Sadece Admin: Emanet Kaydını Güncelle
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !editingLoan) return;
+
+    setSavingEdit(true);
+    const { error } = await supabase
+      .from('loans')
+      .update({
+        loan_date: editForm.loan_date || null,
+        due_date: editForm.due_date || null,
+        return_date: editForm.return_date || null,
+        status: editForm.status,
+        condition_note: editForm.condition_note.trim() || null,
+      })
+      .eq('id', editingLoan.id);
+
+    setSavingEdit(false);
+
+    if (error) {
+      setMessage({ text: 'Emanet kaydı güncellenirken hata: ' + error.message, type: 'error' });
+      sound?.playError?.();
+      return;
+    }
+
+    setMessage({
+      text: `✓ "${editingLoan.books?.title}" emanet kaydı güncellendi.`,
+      type: 'success',
+    });
+    setEditingLoan(null);
+    loadLoans();
+  };
+
+  // Sadece Admin: Emanet Kaydını Sil
+  const handleDeleteLoan = async (loan) => {
+    if (!isAdmin) {
+      setMessage({ text: 'Emanet kaydı silme yetkisi yalnızca admine aittir.', type: 'error' });
+      return;
+    }
+
+    const wasActive = !isReturned(loan.status);
+    const confirmMsg = wasActive
+      ? `"${loan.books?.title}" (${loan.students?.full_name || 'Öğrenci'}) için aktif emanet kaydını silmek istiyor musunuz? Kitap stoğu +1 geri eklenecektir.`
+      : `"${loan.books?.title}" (${loan.students?.full_name || 'Öğrenci'}) için geçmiş emanet kaydını kalıcı olarak silmek istiyor musunuz?`;
+
+    if (!confirm(confirmMsg)) return;
+
+    setDeletingId(loan.id);
+    const { error } = await supabase.from('loans').delete().eq('id', loan.id);
+
+    if (error) {
+      setDeletingId(null);
+      setMessage({ text: 'Emanet kaydı silinirken hata: ' + error.message, type: 'error' });
+      sound?.playError?.();
+      return;
+    }
+
+    if (wasActive && loan.book_id) {
+      const currentCopies = loan.books?.available_copies ?? 0;
+      await supabase
+        .from('books')
+        .update({ available_copies: currentCopies + 1 })
+        .eq('id', loan.book_id);
+    }
+
+    setDeletingId(null);
+    setMessage({
+      text: `✓ "${loan.books?.title}" emanet kaydı silindi.`,
+      type: 'success',
+    });
     loadLoans();
   };
 
@@ -235,7 +347,7 @@ export default function LoansPage() {
                     <div className="min-w-0">
                       <h4 className="font-bold text-sm text-slate-900 truncate">{loan.books?.title || 'Bilinmeyen Kitap'}</h4>
                       <p className="text-xs text-slate-400 truncate mt-0.5">{loan.books?.author || 'Yazar Belirtilmemiş'}</p>
-                      
+
                       <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                         <span className="text-[11px] font-mono text-slate-500">
                           Veriliş: {loan.loan_date ? new Date(loan.loan_date).toLocaleDateString('tr-TR') : '-'}
@@ -274,8 +386,8 @@ export default function LoansPage() {
                     </div>
                   </div>
 
-                  {/* Sağ: Öğrenci ve İade Açılır Menüsü */}
-                  <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-4 shrink-0">
+                  {/* Sağ: Öğrenci ve Aksiyon Butonları */}
+                  <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3 shrink-0 flex-wrap">
                     <div className="text-left sm:text-right">
                       <Link
                         href={`/ogrenciler/${loan.students?.id}`}
@@ -330,6 +442,27 @@ export default function LoansPage() {
                         )}
                       </div>
                     )}
+
+                    {/* Sadece Admin Yetkili: Düzenle & Sil */}
+                    {isAdmin && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(loan)}
+                          className="text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 px-3 py-2 rounded-xl transition cursor-pointer"
+                        >
+                          ✏️ Düzenle
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === loan.id}
+                          onClick={() => handleDeleteLoan(loan)}
+                          className="text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-2 rounded-xl transition cursor-pointer disabled:opacity-50"
+                        >
+                          {deletingId === loan.id ? '...' : '🗑️ Sil'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -337,6 +470,106 @@ export default function LoansPage() {
           </div>
         )}
       </div>
+
+      {/* Sadece Admin: Emanet Kaydı Düzenleme Modalı */}
+      {isAdmin && editingLoan && (
+        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-blue-600">Admin İşlemi</span>
+                <h3 className="text-base font-black text-slate-900 mt-0.5">Emanet Kaydını Düzenle</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {editingLoan.books?.title} • {editingLoan.students?.full_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingLoan(null)}
+                className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1 rounded-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Veriliş Tarihi</label>
+                  <input
+                    type="date"
+                    value={editForm.loan_date}
+                    onChange={(e) => setEditForm({ ...editForm, loan_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-800 outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Son Teslim Tarihi</label>
+                  <input
+                    type="date"
+                    value={editForm.due_date}
+                    onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-800 outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">İade Tarihi</label>
+                  <input
+                    type="date"
+                    value={editForm.return_date}
+                    onChange={(e) => setEditForm({ ...editForm, return_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-800 outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Durum</label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-800 outline-none focus:border-blue-500 bg-white"
+                  >
+                    <option value="emanette">Emanette</option>
+                    <option value="iade edildi (sağlam)">İade Edildi (Sağlam)</option>
+                    <option value="iade edildi (hasarlı)">İade Edildi (Hasarlı)</option>
+                    <option value="kayıp">Kayıp</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Durum / Hasar Notu</label>
+                <input
+                  type="text"
+                  placeholder="İsteğe bağlı not..."
+                  value={editForm.condition_note}
+                  onChange={(e) => setEditForm({ ...editForm, condition_note: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-800 outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingLoan(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  İptal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {savingEdit ? 'Kaydediliyor...' : 'Kaydet'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
