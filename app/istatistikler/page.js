@@ -93,6 +93,7 @@ export default function StatisticsPage() {
         const books = allBooks;
         const students = studentsRes.data || [];
         const loans = loansRes.data || [];
+        const existingBookIds = new Set(books.map((b) => String(b.id)));
 
         setAllBooksData(books);
         setAllStudentsData(students);
@@ -174,7 +175,9 @@ export default function StatisticsPage() {
           [...studentsList].sort((a, b) => b.pageCount - a.pageCount || b.bookCount - a.bookCount).slice(0, 5)
         );
 
-        const periodAllLoans = loans.filter((l) => matchesPeriod(l.loan_date, period));
+        const periodAllLoans = loans.filter(
+          (l) => matchesPeriod(l.loan_date, period) && existingBookIds.has(String(l.book_id))
+        );
         const bookReadMap = {};
         periodAllLoans.forEach((l) => {
           bookReadMap[l.book_id] = (bookReadMap[l.book_id] || 0) + 1;
@@ -183,15 +186,17 @@ export default function StatisticsPage() {
         const bookRanking = Object.entries(bookReadMap)
           .map(([bookId, count]) => {
             const bookObj = books.find((b) => String(b.id) === String(bookId));
+            if (!bookObj) return null;
             return {
               id: bookId,
-              title: bookObj ? bookObj.title : 'Bilinmeyen Kitap',
-              author: bookObj?.author || 'Yazar Yok',
-              cover_url: bookObj?.cover_url || null,
-              page_count: bookObj?.page_count || 0,
+              title: bookObj.title,
+              author: bookObj.author || 'Yazar Yok',
+              cover_url: bookObj.cover_url || null,
+              page_count: bookObj.page_count || 0,
               count,
             };
           })
+          .filter(Boolean)
           .sort((a, b) => b.count - a.count)
           .slice(0, 5);
 
@@ -241,8 +246,8 @@ export default function StatisticsPage() {
     );
   }
 
-  const bookGoalPercent = Math.min(100, Math.round((overview.periodRead / (termGoal || 1)) * 100));
-  const pageGoalPercent = Math.min(100, Math.round((overview.periodPages / (termPageGoal || 1)) * 100));
+  const bookGoalPercent = Math.min(100, Math.round(((overview.periodRead || 0) / (termGoal || 1)) * 100));
+  const pageGoalPercent = Math.min(100, Math.round(((overview.periodPages || 0) / (termPageGoal || 1)) * 100));
   const activeReaderPercent = overview.totalStudents > 0
     ? Math.round((overview.activeReadersCount / overview.totalStudents) * 100)
     : 0;
@@ -405,7 +410,7 @@ export default function StatisticsPage() {
           <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
             {period === 'month' ? 'Aylık Okunan' : period === 'term' ? 'Dönemlik Okunan' : 'Toplam Okunan'}
           </span>
-          <p className="text-3xl font-black text-emerald-700 mt-2">{overview.periodRead}</p>
+          <p className="text-3xl font-black text-emerald-700 mt-2">{overview.periodRead ?? 0}</p>
           <span className="text-[11px] text-emerald-600">İade edilen kitap</span>
         </div>
 
@@ -414,7 +419,7 @@ export default function StatisticsPage() {
             {period === 'month' ? 'Aylık Sayfa' : period === 'term' ? 'Dönemlik Sayfa' : 'Toplam Sayfa'}
           </span>
           <p className="text-3xl font-black text-amber-600 mt-2 font-mono">
-            {overview.periodPages.toLocaleString('tr-TR')}
+            {(overview.periodPages ?? 0).toLocaleString('tr-TR')}
           </p>
           <span className="text-[11px] text-amber-600">Tamamlanan sayfa</span>
         </div>
@@ -429,7 +434,7 @@ export default function StatisticsPage() {
                 <span>🎯</span> Dönemlik Kitap Hedefi
               </span>
               <span className="font-mono font-bold text-blue-600">
-                {period === 'term' ? overview.periodRead : '-'} / {termGoal} Kitap
+                {overview.periodRead ?? 0} / {termGoal} Kitap (%{bookGoalPercent})
               </span>
             </div>
             <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
@@ -446,7 +451,7 @@ export default function StatisticsPage() {
                 <span>🚀</span> Dönemlik Sayfa Rekoru Hedefi
               </span>
               <span className="font-mono font-bold text-amber-600">
-                {overview.periodPages.toLocaleString('tr-TR')} / {termPageGoal.toLocaleString('tr-TR')} sf. (%{pageGoalPercent})
+                {(overview.periodPages ?? 0).toLocaleString('tr-TR')} / {termPageGoal.toLocaleString('tr-TR')} sf. (%{pageGoalPercent})
               </span>
             </div>
             <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
