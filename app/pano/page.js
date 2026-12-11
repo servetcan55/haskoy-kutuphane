@@ -124,6 +124,7 @@ export default function LibraryKioskPage() {
   // Çizelge
   const [slots, setSlots] = useState(DEFAULT_SLOTS);
   const [scheduleData, setScheduleData] = useState({});
+  const [showClassRestriction, setShowClassRestriction] = useState(false);
   const [activeSlotInfo, setActiveSlotInfo] = useState(null);
 
   // Sıralama Verileri
@@ -352,6 +353,7 @@ export default function LibraryKioskPage() {
           const parsedSch = JSON.parse(scheduleRes.data.value);
           if (parsedSch.slots && Array.isArray(parsedSch.slots)) setSlots(parsedSch.slots);
           if (parsedSch.schedule) setScheduleData(parsedSch.schedule);
+          setShowClassRestriction(Boolean(parsedSch.showClassRestriction));
         } catch (e) {
           console.error('Çizelge parse hatası:', e);
         }
@@ -989,7 +991,11 @@ export default function LibraryKioskPage() {
           <div className="flex-1 flex flex-col justify-between py-1 min-h-0 gap-1">
             {slots.map((s) => {
               const assigned = todaysSchedule[s.id];
+              const displayLabel = showClassRestriction
+                ? (assigned || 'Tüm Sınıflar / Serbest')
+                : 'Tüm Sınıflar / Serbest';
               const isCurrent = activeSlotInfo?.id === s.id && activeSlotInfo?.isNow;
+
               return (
                 <div
                   key={s.id}
@@ -1012,10 +1018,12 @@ export default function LibraryKioskPage() {
                       className={`truncate text-[11px] font-black px-1.5 py-0.5 rounded ${
                         isCurrent
                           ? 'text-emerald-300 bg-emerald-900/50 border border-emerald-500/40'
-                          : 'text-amber-300 bg-amber-400/10 border border-amber-400/20'
+                          : showClassRestriction && assigned
+                          ? 'text-amber-300 bg-amber-400/10 border border-amber-400/20'
+                          : 'text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20'
                       }`}
                     >
-                      {assigned || 'Serbest'}
+                      {displayLabel}
                     </span>
                   </div>
 
