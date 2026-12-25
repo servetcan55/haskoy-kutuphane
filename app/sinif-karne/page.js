@@ -31,10 +31,36 @@ function ClassReportContent() {
     const fetchClassData = async () => {
       setLoading(true);
 
-      const [studentsRes, loansRes, booksRes, badgesRes, directorRes, teacherRes] = await Promise.all([
+      // 1000 satır sınırını aşarak tüm kitapları çek
+      let allBooks = [];
+      const step = 1000;
+      let from = 0;
+      let to = 999;
+      let keepFetching = true;
+
+      while (keepFetching) {
+        const { data, error } = await supabase
+          .from('books')
+          .select('id, title, author, page_count, category')
+          .range(from, to);
+
+        if (error) break;
+        if (data && data.length > 0) {
+          allBooks = [...allBooks, ...data];
+          if (data.length < step) {
+            keepFetching = false;
+          } else {
+            from += step;
+            to += step;
+          }
+        } else {
+          keepFetching = false;
+        }
+      }
+
+      const [studentsRes, loansRes, badgesRes, directorRes, teacherRes] = await Promise.all([
         supabase.from('students').select('*').order('student_number', { ascending: true }),
         supabase.from('loans').select('id, book_id, student_id, status, loan_date, return_date'),
-        supabase.from('books').select('id, title, author, page_count, category'),
         supabase.from('student_badges').select('*'),
         supabase.from('settings').select('value').eq('id', 'school_director').maybeSingle(),
         supabase.from('settings').select('value').eq('id', 'library_teacher').maybeSingle(),
@@ -45,8 +71,8 @@ function ClassReportContent() {
 
       const allStudents = studentsRes.data || [];
       const allLoans = loansRes.data || [];
-      const allBooks = booksRes.data || [];
       const allBadges = badgesRes.data || [];
+      const booksById = new Map(allBooks.map((bk) => [String(bk.id), bk]));
 
       const classesSet = new Set(
         allStudents.map((s) => s.grade_class?.trim()).filter(Boolean)
@@ -87,34 +113,38 @@ function ClassReportContent() {
         let studentPages = 0;
         let sciFiCount = 0;
 
-        const readBooksList = studentLoans.map((l) => {
-          const b = allBooks.find((bk) => String(bk.id) === String(l.book_id));
-          const p = Number(b?.page_count) || 0;
-          const cat = String(b?.category || '').toLowerCase();
+        const readBooksList = studentLoans
+          .map((l) => {
+            const b = booksById.get(String(l.book_id));
+            if (!b) return null;
 
-          studentPages += p;
-          if (cat.includes('bilim kurgu') || cat.includes('fantastik') || cat.includes('sci-fi')) {
-            sciFiCount += 1;
-          }
+            const p = Number(b.page_count) || 0;
+            const cat = String(b.category || '').toLowerCase();
 
-          return {
-            title: b?.title || 'Bilinmeyen Eser',
-            author: b?.author || 'Yazar Belirtilmedi',
-            page_count: p,
-            return_date: l.return_date || l.loan_date,
-          };
-        });
+            studentPages += p;
+            if (cat.includes('bilim kurgu') || cat.includes('fantastik') || cat.includes('sci-fi')) {
+              sciFiCount += 1;
+            }
 
-        classTotalBooks += studentLoans.length;
+            return {
+              title: b.title,
+              author: b.author || 'Yazar Belirtilmedi',
+              page_count: p,
+              return_date: l.return_date || l.loan_date,
+            };
+          })
+          .filter(Boolean);
+
+        classTotalBooks += readBooksList.length;
         classTotalPages += studentPages;
 
         const studentBadges = allBadges.filter((b) => String(b.student_id) === String(st.id));
 
         return {
           ...st,
-          readCount: studentLoans.length,
+          readCount: readBooksList.length,
           totalPages: studentPages,
-          sciFiCount: sciFiCount,
+          sciFiCount,
           books: readBooksList,
           badges: studentBadges,
         };
