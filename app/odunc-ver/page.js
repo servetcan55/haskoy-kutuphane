@@ -4,12 +4,32 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { useRouteGuard } from '@/lib/useRouteGuard';
 
+function isReturnedStatus(status) {
+  if (!status) return false;
+  const s = String(status).toLowerCase().trim();
+  return (
+    s.includes('iade') ||
+    s.includes('kayıp') ||
+    s.includes('kayip') ||
+    s.includes('return') ||
+    s.includes('lost') ||
+    s.includes('teslim')
+  );
+}
+
+function getLocalDateISO() {
+  const now = new Date();
+  const offsetMs = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offsetMs).toISOString().split('T')[0];
+}
+
 export default function LoanDeskPage() {
   const { user, loading: guardLoading, authorized } = useRouteGuard();
   const [students, setStudents] = useState([]);
   const [books, setBooks] = useState([]);
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [selectedBook, setSelectedBook] = useState(null);
+  const [studentActiveLoan, setStudentActiveLoan] = useState(null);
 
   const [studentSearch, setStudentSearch] = useState('');
   const [bookSearch, setBookSearch] = useState('');
@@ -69,6 +89,43 @@ export default function LoanDeskPage() {
     };
     fetchData();
   }, [guardLoading, user, authorized]);
+
+  // Seçili öğrencinin teslim edilmemiş aktif emanetini kontrol et
+  const checkStudentActiveLoan = async (studentId) => {
+    if (!studentId) {
+      setStudentActiveLoan(null);
+      return null;
+    }
+
+    const { data, error } = await supabase
+      .from('loans')
+      .select(`
+        id,
+        loan_date,
+        due_date,
+        status,
+        books:book_id ( id, title )
+      `)
+      .eq('student_id', studentId)
+      .order('id', { ascending: false });
+
+    if (error || !data) {
+      setStudentActiveLoan(null);
+      return null;
+    }
+
+    const activeLoan = data.find((l) => !isReturnedStatus(l.status)) || null;
+    setStudentActiveLoan(activeLoan);
+    return activeLoan;
+  };
+
+  useEffect(() => {
+    if (selectedStudent?.id) {
+      checkStudentActiveLoan(selectedStudent.id);
+    } else {
+      setStudentActiveLoan(null);
+    }
+  }, [selectedStudent]);
 
   if (guardLoading) {
     return <div className="p-8 text-center text-xs text-slate-400">Yetki kontrol ediliyor...</div>;
@@ -178,11 +235,29 @@ export default function LoanDeskPage() {
     setLoading(true);
     setMessage({ text: '', type: '' });
 
+    // KURAL 1: Öğrencinin teslim edilmemiş aktif emaneti var mı kontrol et
+    const activeLoan = await checkStudentActiveLoan(selectedStudent.id);
+    if (activeLoan) {
+      const bookName = activeLoan.books?.title || 'bir kitap';
+      const dueFormatted = activeLoan.due_date
+        ? new Date(activeLoan.due_date).toLocaleDateString('tr-TR')
+        : null;
+
+      setMessage({
+        text: `⚠️ ${selectedStudent.full_name} öğrencisinin şu anda teslim edilmemiş bir emanet kitabı bulunuyor ("${bookName}"${
+          dueFormatted ? `, son teslim: ${dueFormatted}` : ''
+        }). Mevcut kitabını teslim etmeden yeni kitap alamaz.`,
+        type: 'error',
+      });
+      setLoading(false);
+      return;
+    }
+
     const today = new Date();
     const dueDate = new Date();
     dueDate.setDate(today.getDate() + parseInt(returnDays, 10));
 
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = getLocalDateISO();
     const dueStr = dueDate.toISOString().split('T')[0];
 
     const { error: loanError } = await supabase.from('loans').insert([
@@ -216,6 +291,7 @@ export default function LoanDeskPage() {
 
     setSelectedBook(null);
     setBookSearch('');
+    await checkStudentActiveLoan(selectedStudent.id);
     setLoading(false);
   };
 
@@ -273,20 +349,29 @@ export default function LoanDeskPage() {
           </div>
 
           {selectedStudent ? (
-            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
-                {selectedStudent.full_name?.charAt(0)}
+            <div className="space-y-2.5">
+              <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
+                  {selectedStudent.full_name?.charAt(0)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 block">Seçilen Okur</span>
+                  <h4 className="font-bold text-slate-900 text-sm">{selectedStudent.full_name}</h4>
+                  <p className="text-xs text-slate-500 font-mono mt-0.5">
+                    Okul No: {selectedStudent.student_number} • Sınıf: <strong>{selectedStudent.grade_class}</strong>
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-emerald-600 bg-white px-2.5 py-1 rounded-lg border border-emerald-200">
+                  Seçildi ✓
+                </span>
               </div>
-              <div className="flex-1 min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 block">Seçilen Okur</span>
-                <h4 className="font-bold text-slate-900 text-sm">{selectedStudent.full_name}</h4>
-                <p className="text-xs text-slate-500 font-mono mt-0.5">
-                  Okul No: {selectedStudent.student_number} • Sınıf: <strong>{selectedStudent.grade_class}</strong>
-                </p>
-              </div>
-              <span className="text-xs font-bold text-emerald-600 bg-white px-2.5 py-1 rounded-lg border border-emerald-200">
-                Seçildi ✓
-              </span>
+
+              {studentActiveLoan && (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <strong>Aktif Emanet Uyarısı:</strong> Öğrencide şu an{' '}
+                  <strong>"{studentActiveLoan.books?.title || 'Kitap'}"</strong> emanette. Yeni kitap verebilmek için önce teslim alınmalıdır.
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

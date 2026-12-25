@@ -12,6 +12,27 @@ function toInputDate(val) {
   return d.toISOString().split('T')[0];
 }
 
+function getLocalDateISO() {
+  const now = new Date();
+  const offsetMs = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offsetMs).toISOString().split('T')[0];
+}
+
+function getEarliestReturnISO(dueDateVal, bufferDays = 3) {
+  const iso = toInputDate(dueDateVal);
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - bufferDays);
+  return dt.toISOString().split('T')[0];
+}
+
+function formatTRDate(iso) {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
+}
+
 export default function LoansPage() {
   const { user } = useStaffAuth();
   const isAdmin = user?.role === 'admin';
@@ -72,10 +93,23 @@ export default function LoansPage() {
   // İade & Durum Yönetim Fonksiyonu
   const handleReturnAction = async (loan, actionType) => {
     setOpenMenuId(null);
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateISO();
     let newStatus = 'iade edildi (sağlam)';
     let note = '';
     let shouldIncreaseStock = true;
+
+    // KURAL 2: Kayıp işlemi hariç, son teslim tarihinden 3 gün öncesinden erken iadeyi engelle
+    if (actionType !== 'lost' && loan.due_date) {
+      const earliestReturnISO = getEarliestReturnISO(loan.due_date, 3);
+      if (earliestReturnISO && today < earliestReturnISO) {
+        setMessage({
+          text: `⚠️ "${loan.books?.title}" kitabını ${formatTRDate(earliestReturnISO)} tarihinden önce teslim edemezsiniz. (Son teslim tarihi: ${formatTRDate(toInputDate(loan.due_date))})`,
+          type: 'error',
+        });
+        sound?.playError?.();
+        return;
+      }
+    }
 
     if (actionType === 'damaged') {
       newStatus = 'iade edildi (hasarlı)';
@@ -215,6 +249,7 @@ export default function LoansPage() {
 
   const now = new Date();
   now.setHours(0, 0, 0, 0);
+  const todayISO = getLocalDateISO();
 
   const activeLoans = loans.filter((l) => !isReturned(l.status));
   const pastLoans = loans.filter((l) => isReturned(l.status));
@@ -323,6 +358,9 @@ export default function LoansPage() {
                 diffDays = Math.ceil((due - now) / (1000 * 60 * 60 * 24));
               }
 
+              const earliestReturnISO = loan.due_date ? getEarliestReturnISO(loan.due_date, 3) : '';
+              const isTooEarlyToReturn = Boolean(earliestReturnISO && todayISO < earliestReturnISO);
+
               const isLost = loan.status?.includes('kayıp');
               const isDamaged = loan.status?.includes('hasarlı');
 
@@ -362,6 +400,12 @@ export default function LoansPage() {
                               : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           }`}>
                             {diffDays < 0 ? `${Math.abs(diffDays)} Gün Gecikti` : `${diffDays} Gün Kaldı`}
+                          </span>
+                        )}
+
+                        {activeTab === 'active' && earliestReturnISO && (
+                          <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                            En erken iade: {formatTRDate(earliestReturnISO)}
                           </span>
                         )}
 
@@ -412,10 +456,14 @@ export default function LoansPage() {
 
                         {/* Açılır Durum Menüsü */}
                         {openMenuId === loan.id && (
-                          <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95">
+                          <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95">
                             <button
                               onClick={() => handleReturnAction(loan, 'clean')}
-                              className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer transition"
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
+                                isTooEarlyToReturn
+                                  ? 'text-slate-400 hover:bg-slate-50'
+                                  : 'text-emerald-700 hover:bg-emerald-50'
+                              }`}
                             >
                               <span>✓</span>
                               <span>Sağlam İade Al (+1)</span>
@@ -423,11 +471,21 @@ export default function LoansPage() {
 
                             <button
                               onClick={() => handleReturnAction(loan, 'damaged')}
-                              className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-amber-700 hover:bg-amber-50 flex items-center gap-2 cursor-pointer transition"
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
+                                isTooEarlyToReturn
+                                  ? 'text-slate-400 hover:bg-slate-50'
+                                  : 'text-amber-700 hover:bg-amber-50'
+                              }`}
                             >
                               <span>⚠️</span>
                               <span>Hasarlı İade Al (+1)</span>
                             </button>
+
+                            {isTooEarlyToReturn && (
+                              <p className="px-3 py-1.5 text-[10px] text-rose-600 bg-rose-50/70 rounded-lg mt-1">
+                                En erken iade: {formatTRDate(earliestReturnISO)}
+                              </p>
+                            )}
 
                             <div className="border-t border-slate-100 my-1"></div>
 
