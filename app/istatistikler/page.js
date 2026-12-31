@@ -8,7 +8,7 @@ import { useRouteGuard } from '@/lib/useRouteGuard';
 
 export default function StatisticsPage() {
   const { user, loading: guardLoading, authorized } = useRouteGuard();
-  const [period, setPeriod] = useState('month'); // Varsayılan olarak 'Bu Ay' seçili başlar
+  const [period, setPeriod] = useState('month'); // 'month' | 'term' | 'all'
   const currentAcademic = getAcademicInfo();
 
   const [loading, setLoading] = useState(true);
@@ -27,6 +27,8 @@ export default function StatisticsPage() {
   const [availableClasses, setAvailableClasses] = useState([]);
   const [selectedPrintGrade, setSelectedPrintGrade] = useState('');
 
+  const [monthlyGoal, setMonthlyGoal] = useState(150);
+  const [monthlyPageGoal, setMonthlyPageGoal] = useState(30000);
   const [termGoal, setTermGoal] = useState(500);
   const [termPageGoal, setTermPageGoal] = useState(100000);
 
@@ -46,9 +48,9 @@ export default function StatisticsPage() {
       setLoading(true);
 
       try {
-        // 1000 kayıt sınırını aşarak tüm kitapları (2576+) döngüyle çekiyoruz
+        // 1000 kayıt sınırını aşarak tüm kitapları döngüyle çekiyoruz
         let allBooks = [];
-        let step = 1000;
+        const step = 1000;
         let from = 0;
         let to = 999;
         let keepFetching = true;
@@ -74,13 +76,30 @@ export default function StatisticsPage() {
           }
         }
 
-        const [studentsRes, loansRes, goalRes, pageGoalRes] = await Promise.all([
+        const [
+          studentsRes,
+          loansRes,
+          monthlyGoalRes,
+          monthlyPageGoalRes,
+          goalRes,
+          pageGoalRes,
+        ] = await Promise.all([
           supabase.from('students').select('id, student_number, full_name, grade_class'),
           supabase.from('loans').select('id, book_id, student_id, status, loan_date, return_date'),
+          supabase.from('settings').select('value').eq('id', 'monthly_goal').maybeSingle(),
+          supabase.from('settings').select('value').eq('id', 'monthly_page_goal').maybeSingle(),
           supabase.from('settings').select('value').eq('id', 'term_goal').maybeSingle(),
           supabase.from('settings').select('value').eq('id', 'term_page_goal').maybeSingle(),
         ]);
 
+        if (monthlyGoalRes.data?.value) {
+          const parsed = parseInt(monthlyGoalRes.data.value, 10);
+          if (!isNaN(parsed) && parsed > 0) setMonthlyGoal(parsed);
+        }
+        if (monthlyPageGoalRes.data?.value) {
+          const parsedPages = parseInt(monthlyPageGoalRes.data.value, 10);
+          if (!isNaN(parsedPages) && parsedPages > 0) setMonthlyPageGoal(parsedPages);
+        }
         if (goalRes.data?.value) {
           const parsed = parseInt(goalRes.data.value, 10);
           if (!isNaN(parsed) && parsed > 0) setTermGoal(parsed);
@@ -99,7 +118,6 @@ export default function StatisticsPage() {
         setAllStudentsData(students);
         setAllLoansData(loans);
 
-        // Şube Listesini Dinamik Topla ve İlkini Varsayılan Yap
         const uniqueGrades = Array.from(
           new Set(students.map((s) => s.grade_class?.trim()).filter(Boolean))
         ).sort();
@@ -246,8 +264,12 @@ export default function StatisticsPage() {
     );
   }
 
-  const bookGoalPercent = Math.min(100, Math.round(((overview.periodRead || 0) / (termGoal || 1)) * 100));
-  const pageGoalPercent = Math.min(100, Math.round(((overview.periodPages || 0) / (termPageGoal || 1)) * 100));
+  const activeBookGoal = period === 'month' ? monthlyGoal : termGoal;
+  const activePageGoal = period === 'month' ? monthlyPageGoal : termPageGoal;
+
+  const bookGoalPercent = Math.min(100, Math.round(((overview.periodRead || 0) / (activeBookGoal || 1)) * 100));
+  const pageGoalPercent = Math.min(100, Math.round(((overview.periodPages || 0) / (activePageGoal || 1)) * 100));
+
   const activeReaderPercent = overview.totalStudents > 0
     ? Math.round((overview.activeReadersCount / overview.totalStudents) * 100)
     : 0;
@@ -425,43 +447,71 @@ export default function StatisticsPage() {
         </div>
       </div>
 
-      {/* Dönemlik Hedef İlerleme Çubukları */}
+      {/* Sekmeye Göre Hedef İlerleme Çubukları / Tüm Zamanlar Özeti */}
       <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-2xs">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
-          <div className="space-y-2 lg:pr-6">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                <span>🎯</span> Dönemlik Kitap Hedefi
-              </span>
-              <span className="font-mono font-bold text-blue-600">
-                {overview.periodRead ?? 0} / {termGoal} Kitap (%{bookGoalPercent})
+        {period === 'all' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+            <div className="flex items-center justify-between lg:pr-6">
+              <div>
+                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>♾️</span> Tüm Zamanlar Okuma Özeti
+                </span>
+                <p className="text-[11px] text-slate-400 mt-0.5">Genel toplamda hedef barı uygulanmaz</p>
+              </div>
+              <span className="font-mono font-black text-sm text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1 rounded-xl">
+                {overview.periodRead ?? 0} Tamamlanan Kitap
               </span>
             </div>
-            <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
-              <div
-                className="bg-gradient-to-r from-blue-500 to-indigo-600 h-full rounded-full transition-all duration-700"
-                style={{ width: `${bookGoalPercent}%` }}
-              ></div>
-            </div>
-          </div>
 
-          <div className="space-y-2 pt-4 lg:pt-0 lg:pl-6">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                <span>🚀</span> Dönemlik Sayfa Rekoru Hedefi
+            <div className="flex items-center justify-between pt-4 lg:pt-0 lg:pl-6">
+              <div>
+                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>📖</span> Tüm Zamanlar Sayfa Toplamı
+                </span>
+                <p className="text-[11px] text-slate-400 mt-0.5">Kayıtlı tüm iade edilen eserlerin sayfa toplamı</p>
+              </div>
+              <span className="font-mono font-black text-sm text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1 rounded-xl">
+                {(overview.periodPages ?? 0).toLocaleString('tr-TR')} sf.
               </span>
-              <span className="font-mono font-bold text-amber-600">
-                {(overview.periodPages ?? 0).toLocaleString('tr-TR')} / {termPageGoal.toLocaleString('tr-TR')} sf. (%{pageGoalPercent})
-              </span>
-            </div>
-            <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
-              <div
-                className="bg-gradient-to-r from-amber-500 to-orange-500 h-full rounded-full transition-all duration-700"
-                style={{ width: `${pageGoalPercent}%` }}
-              ></div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+            <div className="space-y-2 lg:pr-6">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>🎯</span> {period === 'month' ? 'Aylık Kitap Hedefi' : 'Dönemlik Kitap Hedefi'}
+                </span>
+                <span className="font-mono font-bold text-blue-600">
+                  {overview.periodRead ?? 0} / {activeBookGoal} Kitap (%{bookGoalPercent})
+                </span>
+              </div>
+              <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
+                <div
+                  className="bg-gradient-to-r from-blue-500 to-indigo-600 h-full rounded-full transition-all duration-700"
+                  style={{ width: `${bookGoalPercent}%` }}
+                ></div>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-4 lg:pt-0 lg:pl-6">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>🚀</span> {period === 'month' ? 'Aylık Sayfa Hedefi' : 'Dönemlik Sayfa Rekoru Hedefi'}
+                </span>
+                <span className="font-mono font-bold text-amber-600">
+                  {(overview.periodPages ?? 0).toLocaleString('tr-TR')} / {activePageGoal.toLocaleString('tr-TR')} sf. (%{pageGoalPercent})
+                </span>
+              </div>
+              <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
+                <div
+                  className="bg-gradient-to-r from-amber-500 to-orange-500 h-full rounded-full transition-all duration-700"
+                  style={{ width: `${pageGoalPercent}%` }}
+                ></div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3'lü Bento Tablolar */}

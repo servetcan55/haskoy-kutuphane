@@ -59,6 +59,8 @@ export default function SettingsPage() {
   const { logout } = useStaffAuth();
 
   // Hedefler & Sözler State'leri
+  const [monthlyGoal, setMonthlyGoal] = useState('150');
+  const [monthlyPageGoal, setMonthlyPageGoal] = useState('30000');
   const [termGoal, setTermGoal] = useState('500');
   const [termPageGoal, setTermPageGoal] = useState('100000');
   const [quotes, setQuotes] = useState(DEFAULT_QUOTES);
@@ -100,7 +102,19 @@ export default function SettingsPage() {
   }, []);
 
   const loadSettings = async () => {
-    const [goalRes, pageGoalRes, quotesRes, scheduleRes, directorRes, teacherRes, densityRes] = await Promise.all([
+    const [
+      monthlyGoalRes,
+      monthlyPageGoalRes,
+      goalRes,
+      pageGoalRes,
+      quotesRes,
+      scheduleRes,
+      directorRes,
+      teacherRes,
+      densityRes,
+    ] = await Promise.all([
+      supabase.from('settings').select('value').eq('id', 'monthly_goal').maybeSingle(),
+      supabase.from('settings').select('value').eq('id', 'monthly_page_goal').maybeSingle(),
       supabase.from('settings').select('value').eq('id', 'term_goal').maybeSingle(),
       supabase.from('settings').select('value').eq('id', 'term_page_goal').maybeSingle(),
       supabase.from('settings').select('value').eq('id', 'kiosk_quotes').maybeSingle(),
@@ -110,6 +124,8 @@ export default function SettingsPage() {
       supabase.from('settings').select('value').eq('id', 'sidebar_density').maybeSingle(),
     ]);
 
+    if (monthlyGoalRes.data?.value) setMonthlyGoal(monthlyGoalRes.data.value);
+    if (monthlyPageGoalRes.data?.value) setMonthlyPageGoal(monthlyPageGoalRes.data.value);
     if (goalRes.data?.value) setTermGoal(goalRes.data.value);
     if (pageGoalRes.data?.value) setTermPageGoal(pageGoalRes.data.value);
     if (directorRes.data?.value) setSchoolDirector(directorRes.data.value);
@@ -223,7 +239,17 @@ export default function SettingsPage() {
     setSavingGoal(true);
     setGoalMessage('');
 
-    const [res1, res2] = await Promise.all([
+    const [resMonthly, resMonthlyPage, resTerm, resTermPage] = await Promise.all([
+      supabase.from('settings').upsert({
+        id: 'monthly_goal',
+        value: String(monthlyGoal).trim(),
+        updated_at: new Date().toISOString(),
+      }),
+      supabase.from('settings').upsert({
+        id: 'monthly_page_goal',
+        value: String(monthlyPageGoal).trim(),
+        updated_at: new Date().toISOString(),
+      }),
       supabase.from('settings').upsert({
         id: 'term_goal',
         value: String(termGoal).trim(),
@@ -237,10 +263,10 @@ export default function SettingsPage() {
     ]);
 
     setSavingGoal(false);
-    if (res1.error || res2.error) {
+    if (resMonthly.error || resMonthlyPage.error || resTerm.error || resTermPage.error) {
       setGoalMessage('Hata: Hedefler kaydedilemedi.');
     } else {
-      setGoalMessage('✓ Dönemlik kitap ve sayfa rekoru hedefleri başarıyla kaydedildi!');
+      setGoalMessage('✓ Aylık ve dönemlik kitap/sayfa hedefleri başarıyla kaydedildi!');
       setTimeout(() => setGoalMessage(''), 3000);
     }
   };
@@ -336,7 +362,7 @@ export default function SettingsPage() {
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Sistem & Kütüphane Ayarları</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Sol menü görünümünü, karne imza yetkililerini, canlı pano hedeflerini, haftalık şube ziyaret çizelgesini ve günün sözlerini buradan yönetebilirsiniz.
+            Sol menü görünümünü, karne imza yetkililerini, aylık/dönemlik hedefleri, haftalık şube ziyaret çizelgesini ve günün sözlerini buradan yönetebilirsiniz.
           </p>
         </div>
 
@@ -383,21 +409,9 @@ export default function SettingsPage() {
         <form onSubmit={handleSaveDensity} className="space-y-4 max-w-2xl">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              {
-                id: 'compact',
-                title: 'Kompakt',
-                desc: 'Sıkı aralık, küçük ekranlarda ekstra boşluk',
-              },
-              {
-                id: 'normal',
-                title: 'Normal (Önerilen)',
-                desc: 'Dengeli boyut, kaydırma çubuğu çıkmadan tam oturur',
-              },
-              {
-                id: 'spacious',
-                title: 'Geniş',
-                desc: 'Daha iri yazı ve geniş satır boşluğu',
-              },
+              { id: 'compact', title: 'Kompakt', desc: 'Sıkı aralık, küçük ekranlarda ekstra boşluk' },
+              { id: 'normal', title: 'Normal (Önerilen)', desc: 'Dengeli boyut, kaydırma çubuğu çıkmadan tam oturur' },
+              { id: 'spacious', title: 'Geniş', desc: 'Daha iri yazı ve geniş satır boşluğu' },
             ].map((opt) => {
               const active = sidebarDensity === opt.id;
               return (
@@ -545,7 +559,6 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Şube Kısıtlaması Aç / Kapa Anahtarı */}
         <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200/80 cursor-pointer">
           <div>
             <span className="text-xs font-black text-slate-900 block">
@@ -666,15 +679,68 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* 3. DÖNEMLİK HEDEFLER (KİTAP & SAYFA REKORU) */}
+      {/* 3. AYLIK & DÖNEMLİK HEDEFLER */}
       <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm">
-        <form onSubmit={handleSaveGoal} className="space-y-5 max-w-xl">
+        <div className="flex items-center gap-2 pb-3 border-b border-slate-100 mb-5">
+          <span className="text-base p-1.5 rounded-xl bg-blue-50 text-blue-600 border border-blue-200">🎯</span>
+          <div>
+            <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider">
+              Aylık ve Dönemlik Okuma Hedefleri
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              İstatistikler sayfasındaki "Bu Ay" ve "Bu Dönem" sekmelerinde kullanılan kitap ve sayfa hedefleri.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveGoal} className="space-y-5 max-w-2xl">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                🗓️ Aylık Kitap Hedefi
+              </label>
+              <p className="text-[11px] text-slate-400 mb-2">"Bu Ay" sekmesindeki eser hedefi</p>
+              <div className="relative">
+                <input
+                  type="number"
+                  min="1"
+                  max="50000"
+                  value={monthlyGoal}
+                  onChange={(e) => setMonthlyGoal(e.target.value)}
+                  required
+                  className="w-full text-base font-bold p-3 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:border-blue-500 outline-none transition"
+                  placeholder="150"
+                />
+                <span className="absolute right-4 top-3 text-xs font-bold text-slate-400">Kitap</span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                📄 Aylık Sayfa Hedefi
+              </label>
+              <p className="text-[11px] text-slate-400 mb-2">"Bu Ay" sekmesindeki sayfa hedefi</p>
+              <div className="relative">
+                <input
+                  type="number"
+                  min="100"
+                  step="500"
+                  max="1000000"
+                  value={monthlyPageGoal}
+                  onChange={(e) => setMonthlyPageGoal(e.target.value)}
+                  required
+                  className="w-full text-base font-bold p-3 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:border-blue-500 outline-none transition"
+                  placeholder="30000"
+                />
+                <span className="absolute right-4 top-3 text-xs font-bold text-slate-400">Sayfa</span>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                 🎯 Dönemlik Kitap Hedefi
               </label>
-              <p className="text-[11px] text-slate-400 mb-2">Okulun toplam okuyacağı eser hedefi</p>
+              <p className="text-[11px] text-slate-400 mb-2">"Bu Dönem" sekmesindeki eser hedefi</p>
               <div className="relative">
                 <input
                   type="number"
@@ -694,7 +760,7 @@ export default function SettingsPage() {
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                 🚀 Dönemlik Sayfa Rekoru Hedefi
               </label>
-              <p className="text-[11px] text-slate-400 mb-2">Okulun toplam okuyacağı sayfa hedefi</p>
+              <p className="text-[11px] text-slate-400 mb-2">"Bu Dönem" sekmesindeki sayfa hedefi</p>
               <div className="relative">
                 <input
                   type="number"
